@@ -29,7 +29,7 @@ jobs:
           PINNED_FPR: "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
         run: |
           KEY_URL="https://downloads.claude.ai/claude-desktop/key.asc"
-          INRELEASE_URL="https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/InRelease"
+          DISTS_URL="https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable"
           INDEX_URL="https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-amd64/Packages"
 
           WORKDIR=$(mktemp -d)
@@ -48,16 +48,30 @@ jobs:
           fi
           gpg --dearmor < "$WORKDIR/key.asc" > "$WORKDIR/keyring.gpg"
 
-          # 2. Fetch InRelease and verify its signature against the pinned key.
-          curl -fsSL -o "$WORKDIR/InRelease" "$INRELEASE_URL"
-          if ! gpgv --keyring "$WORKDIR/keyring.gpg" "$WORKDIR/InRelease"; then
-            echo "ERROR: InRelease signature verification failed" >&2
-            exit 1
+          # 2. Fetch the signed release file and verify it against the pinned key.
+          # Prefer the inline-signed InRelease; the repo has also served only
+          # Release + detached Release.gpg (InRelease 404 since early Dec 2026),
+          # so fall back to that. Either way gpgv must accept the signature.
+          if curl -fsSL -o "$WORKDIR/InRelease" "$DISTS_URL/InRelease"; then
+            if ! gpgv --keyring "$WORKDIR/keyring.gpg" "$WORKDIR/InRelease"; then
+              echo "ERROR: InRelease signature verification failed" >&2
+              exit 1
+            fi
+            RELEASE="$WORKDIR/InRelease"
+          else
+            echo "InRelease not available, using Release + Release.gpg"
+            curl -fsSL -o "$WORKDIR/Release" "$DISTS_URL/Release"
+            curl -fsSL -o "$WORKDIR/Release.gpg" "$DISTS_URL/Release.gpg"
+            if ! gpgv --keyring "$WORKDIR/keyring.gpg" "$WORKDIR/Release.gpg" "$WORKDIR/Release"; then
+              echo "ERROR: Release.gpg signature verification failed" >&2
+              exit 1
+            fi
+            RELEASE="$WORKDIR/Release"
           fi
 
-          # 3. Fetch Packages and verify its SHA256 against the signed InRelease.
+          # 3. Fetch Packages and verify its SHA256 against the signed release file.
           curl -fsSL -o "$WORKDIR/Packages" "$INDEX_URL"
-          EXPECTED_SHA=$(awk '/^SHA256:/{f=1;next} /^[A-Za-z].*:/{f=0} f' "$WORKDIR/InRelease" | awk '$3=="main/binary-amd64/Packages"{print $1}')
+          EXPECTED_SHA=$(awk '/^SHA256:/{f=1;next} /^[A-Za-z].*:/{f=0} f' "$RELEASE" | awk '$3=="main/binary-amd64/Packages"{print $1}')
           ACTUAL_SHA=$(sha256sum "$WORKDIR/Packages" | awk '{print $1}')
           if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
             echo "ERROR: Packages SHA256 mismatch (expected: $EXPECTED_SHA, got: $ACTUAL_SHA)" >&2
