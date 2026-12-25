@@ -29,7 +29,7 @@ jobs:
           PINNED_FPR: "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
         run: |
           KEY_URL="https://downloads.claude.ai/claude-desktop/key.asc"
-          INRELEASE_URL="https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/InRelease"
+          RELEASE_URL="https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/Release"
           INDEX_URL="https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-amd64/Packages"
 
           WORKDIR=$(mktemp -d)
@@ -48,16 +48,19 @@ jobs:
           fi
           gpg --dearmor < "$WORKDIR/key.asc" > "$WORKDIR/keyring.gpg"
 
-          # 2. Fetch InRelease and verify its signature against the pinned key.
-          curl -fsSL -o "$WORKDIR/InRelease" "$INRELEASE_URL"
-          if ! gpgv --keyring "$WORKDIR/keyring.gpg" "$WORKDIR/InRelease"; then
-            echo "ERROR: InRelease signature verification failed" >&2
+          # 2. Fetch Release + detached Release.gpg and verify against the pinned key.
+          #    (InRelease is not used: since Dec 2026 its clearsigned signature
+          #    fails verification upstream even though its body equals Release.)
+          curl -fsSL -o "$WORKDIR/Release" "$RELEASE_URL"
+          curl -fsSL -o "$WORKDIR/Release.gpg" "$RELEASE_URL.gpg"
+          if ! gpgv --keyring "$WORKDIR/keyring.gpg" "$WORKDIR/Release.gpg" "$WORKDIR/Release"; then
+            echo "ERROR: Release signature verification failed" >&2
             exit 1
           fi
 
-          # 3. Fetch Packages and verify its SHA256 against the signed InRelease.
+          # 3. Fetch Packages and verify its SHA256 against the signed Release.
           curl -fsSL -o "$WORKDIR/Packages" "$INDEX_URL"
-          EXPECTED_SHA=$(awk '/^SHA256:/{f=1;next} /^[A-Za-z].*:/{f=0} f' "$WORKDIR/InRelease" | awk '$3=="main/binary-amd64/Packages"{print $1}')
+          EXPECTED_SHA=$(awk '/^SHA256:/{f=1;next} /^[A-Za-z].*:/{f=0} f' "$WORKDIR/Release" | awk '$3=="main/binary-amd64/Packages"{print $1}')
           ACTUAL_SHA=$(sha256sum "$WORKDIR/Packages" | awk '{print $1}')
           if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
             echo "ERROR: Packages SHA256 mismatch (expected: $EXPECTED_SHA, got: $ACTUAL_SHA)" >&2
