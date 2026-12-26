@@ -26,6 +26,22 @@ Auto-updated every 6 hours via GitHub Actions — the apt package index provides
 
 Unfree is allowed inside this flake's package set — consumers need no extra `allowUnfree` configuration when using `packages.*`. When using `overlays.default` instead, add `"claude-desktop"` to your `allowUnfreePredicate`.
 
+### Recommended tools
+
+The `.deb` recommends extra tools that the default package leaves out. To include them:
+
+```nix
+claude-desktop-nix.packages.x86_64-linux.default.override { withRecommendedTools = true; }
+```
+
+| Tool | Used by |
+|------|---------|
+| `qemu_kvm`, `OVMF`, `virtiofsd` | Cowork VM; their store paths replace the hardcoded `/usr` paths in `app.asar` |
+| `bubblewrap`, `socat` | Claude Code sandbox |
+| `openssh` | SSH sessions and ssh-agent detection |
+
+Cowork also needs read/write access to `/dev/kvm` and `/dev/vhost-vsock` on the host.
+
 ## Notes
 
 - Recent releases link the native Claude binding against PipeWire; the package includes its shared library for [autoPatchelfHook](https://nixos.org/manual/nixpkgs/stable/#setup-hook-autopatchelfhook) and runtime loading.

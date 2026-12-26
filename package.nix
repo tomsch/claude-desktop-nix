@@ -36,6 +36,17 @@
   systemdLibs,
   libseccomp,
   libcap_ng,
+  libnotify,
+  libsecret,
+  xdg-utils,
+  asar,
+  qemu_kvm,
+  OVMF,
+  virtiofsd,
+  bubblewrap,
+  socat,
+  openssh,
+  withRecommendedTools ? false,
 }:
 
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -55,7 +66,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     makeWrapper
     autoPatchelfHook
     wrapGAppsHook3
-  ];
+  ]
+  ++ lib.optional withRecommendedTools asar;
 
   buildInputs = [
     alsa-lib
@@ -88,6 +100,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     libseccomp
     libcap_ng
     systemdLibs # libudev.so.1
+    libnotify
+    libsecret
   ];
 
   dontConfigure = true;
@@ -110,10 +124,35 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     cp -r usr/lib/claude-desktop $out/lib/claude-desktop
     cp -r usr/share/icons $out/share/
     cp -r usr/share/applications $out/share/
+  ''
+  + lib.optionalString withRecommendedTools ''
+    resources=$out/lib/claude-desktop/resources
+    asar extract $resources/app.asar app
+    substituteInPlace $(grep -rlF /usr/bin/qemu-system-x86_64 app/.vite/build) \
+      --replace-fail '"/usr/bin/qemu-system-x86_64"' '"${qemu_kvm}/bin/qemu-system-x86_64"' \
+      --replace-fail '"/usr/share/OVMF/OVMF_CODE_4M.fd"' '"${OVMF.fd}/FV/OVMF_CODE.fd"' \
+      --replace-fail '"/usr/libexec/virtiofsd"' '"${virtiofsd}/bin/virtiofsd"'
+    rm -r $resources/app.asar $resources/app.asar.unpacked
+    asar pack app $resources/app.asar --unpack "{*.node,github-mcp-server}"
+  ''
+  + ''
 
     # Chromium-SUID-Sandbox funktioniert im Nix-Store nicht (kein setuid).
     makeWrapper "$out/lib/claude-desktop/claude-desktop" "$out/bin/claude-desktop" \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.buildInputs}" \
+      --suffix PATH : "${
+        lib.makeBinPath (
+          [
+            xdg-utils
+            glib
+          ]
+          ++ lib.optionals withRecommendedTools [
+            bubblewrap
+            socat
+            openssh
+          ]
+        )
+      }" \
       --add-flags "--no-sandbox" \
       --add-flags "--enable-features=UseOzonePlatform,WaylandWindowDecorations" \
       --add-flags "--ozone-platform=wayland" \
