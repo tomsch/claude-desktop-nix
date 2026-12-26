@@ -36,6 +36,9 @@
   systemdLibs,
   libseccomp,
   libcap_ng,
+  libnotify,
+  libsecret,
+  xdg-utils,
 }:
 
 stdenvNoCC.mkDerivation (finalAttrs: {
@@ -88,6 +91,8 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     libseccomp
     libcap_ng
     systemdLibs # libudev.so.1
+    libnotify
+    libsecret
   ];
 
   dontConfigure = true;
@@ -114,6 +119,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     # Chromium-SUID-Sandbox funktioniert im Nix-Store nicht (kein setuid).
     makeWrapper "$out/lib/claude-desktop/claude-desktop" "$out/bin/claude-desktop" \
       --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath finalAttrs.buildInputs}" \
+      --suffix PATH : "${lib.makeBinPath [ xdg-utils glib ]}" \
       --add-flags "--no-sandbox" \
       --add-flags "--enable-features=UseOzonePlatform,WaylandWindowDecorations" \
       --add-flags "--ozone-platform=wayland" \
